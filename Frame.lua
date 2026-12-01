@@ -585,6 +585,9 @@ local function handle(msg)
       local name = C_Spell and C_Spell.GetSpellName and C.Safe(C_Spell.GetSpellName(row.spellID)) or "?"
       Core.Print(("  %d  %s  %s%s"):format(row.spellID, tostring(name), GC.Short(row.amount), GC.PROCS[row.spellID] and "  <- Windfury" or ""))
     end
+  elseif cmd == "history" then
+    Core.Print("Recent observed fights; unmeasurable damage is ?.")
+    for _, line in ipairs(GC.HistoryLines()) do Core.Print(line) end
   elseif cmd == "debug" then Core.PrintDebug()
   elseif cmd == "report" then Core.ShowReport(GC.StateLines())
   else help() end
