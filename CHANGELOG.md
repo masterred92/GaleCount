@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+- `/gale history` displays recent observed Windfury counts and readable damage; retains up to 100 fights across session resets and ignores duplicate finishes.
+- Debug inspects supported Cooldown Manager metadata out of combat; metadata membership is not proof of proc detection. No secret-value workarounds or detection changes.
+
 ## 1.1.0
 - **Idle fade:** out of combat the box rests at 35% alpha. It comes back to full in combat (also after a `/reload` in combat), under the mouse (including the padlock, resize grip and Reset button), during a proc flash or proc window and during `/gale test`. `/gale fade` turns it off or on at once. On by default.
 - **Live Windfury drain bar:** when procs can be counted (`aura` or `cast` detection) and a proc lands, the bar turns into a bright accent-coloured countdown over your streak window (`/gale streak`, default 4 seconds): `WINDFURY! 3.2s`, or `WINDFURY! x3 3.2s` once procs chain inside the window (each proc restarts it). When the window runs out the Windfury share bar and the theme colour come back. When procs can't be counted (`none`), the bar never runs; nothing is guessed.
