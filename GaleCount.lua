@@ -326,7 +326,7 @@ function GC.MeterSource(excluded)
   if C_DamageMeter.GetAvailableCombatSessions and C_DamageMeter.GetCombatSessionSourceFromID then
     local ok, list = pcall(C_DamageMeter.GetAvailableCombatSessions)
     local newest
-    if ok and type(list) == "table" then
+    if ok and not C.IsSecret(list) and type(list) == "table" then
       for _, s in ipairs(list) do
         local id = C.SafeNumber(s.sessionID)
         if id and (not excluded or not excluded[id]) and (not newest or id > newest) then newest = id end
@@ -414,7 +414,8 @@ end
 function GC.FinishFight(f, r)
   if f.done then return GC.lastFight end
   f.done = true
-  local res = { procs = f.procs, extra = f.extra, weapon = f.weapon, totem = f.totem, duration = f.duration or 0 }
+  local res = { procs = f.procs, extra = f.extra, weapon = f.weapon, totem = f.totem,
+    mode = f.observationMode or GC.mode, duration = f.duration or 0 }
   if r then
     res.total, res.split = r.total, r.split
     if r.split then
@@ -427,7 +428,7 @@ function GC.FinishFight(f, r)
   if db and (f.procs > 0 or (r and r.total > 0)) then
     db.history = type(db.history) == "table" and db.history or {}
     db.history[#db.history + 1] = { at = C.Now(), duration = res.duration, procs = res.procs,
-      extra = res.extra, total = res.total, wf = res.wf, mode = f.observationMode or GC.mode, weapon = res.weapon, totem = res.totem }
+      extra = res.extra, total = res.total, wf = res.wf, mode = res.mode, weapon = res.weapon, totem = res.totem }
     while #db.history > 100 do table.remove(db.history, 1) end
     local s = db.session
     s.fights = s.fights + 1
@@ -459,8 +460,8 @@ function GC.HistoryLines()
   local lines, history = {}, db and db.history or {}
   for i = #history, math.max(1, #history - 19), -1 do
     local h = history[i]
-    lines[#lines + 1] = ("%s | %ds | %d observed procs (%s) | Windfury %s / total %s"):format(
-      date("%d %b %H:%M", h.at), math.floor(h.duration), h.procs, h.mode or "unknown", GC.Short(h.wf), GC.Short(h.total))
+    lines[#lines + 1] = ("%s | %ds | %s observed procs (%s) | Windfury %s / total %s"):format(
+      date("%d %b %H:%M", h.at), math.floor(h.duration), h.mode == "none" and "?" or tostring(h.procs or "?"), h.mode or "unknown", GC.Short(h.wf), GC.Short(h.total))
   end
   if #lines == 0 then lines[1] = "No recorded fights yet." end
   return lines
