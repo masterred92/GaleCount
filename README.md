@@ -1,6 +1,11 @@
-<p align="center"><img src="media/screenshots/mockup.png" alt="Gale Count layout" width="640"></p>
+# Gale Count (WoW: Forever) v1.3.0
 
-# Gale Count (WoW: Forever) v1.2.0
+**Feel the storm: track visible Windfury procs, extra swings and streaks.**
+
+New: `/gale historyui` opens a separate graphical view of the newest ten stored fights. Unknown values are marked `?`. Damage bars represent the tracked spell's share of observed total damage. Session averages use matched observations recorded after the update; previous totals, settings and fight history are retained. Visible counts can be incomplete under Forever's combat-data restrictions.
+
+- Storm-blue Windfury alerts, weapon and totem proc counts, and a streak countdown.
+- Configurable thunder, compact mode, fade, lock, and click-through.
 
 `/gale history` shows recent observed proc and damage history. Debug diagnostics inspect supported Cooldown Manager metadata.
 
@@ -31,7 +36,7 @@ A Windfury tracker for Shamans. A small storm-blue box counts Windfury procs whe
 WoW: Forever runs on the modern client, which gives addons **no combat log**, and every single hit's damage reaches addons as a hidden ("secret") value. Gale Count never guesses a number:
 - **Procs** are counted only when the game lets addons see them. In combat this client hides buff details from addons unless a spell is marked always visible, so Gale Count picks its method at the start of each fight: the Windfury buff if the game keeps it visible, otherwise your own Windfury cast events if the game sends them. If neither is available, the box says procs can't be counted and shows Windfury damage from the game's meter after each fight. `/gale debug` shows which method is active.
 - **Damage** comes from **Blizzard's built-in damage meter**. During combat its numbers are hidden from addon maths, so the box shows them exactly as the game hands them over. Once combat ends they are normal numbers, and Gale Count works out the fight and session totals, share and average.
-- **Biggest single proc is not shown.** The game does not let addons read single hits on this client, so no addon can measure one proc's damage. Average per proc is exact.
+- **Biggest single proc is not shown.** The game does not let addons read single hits on this client, so no addon can measure one proc's damage. Per-proc averages use observed counts and readable, matched damage; hidden events may make them incomplete.
 - If the game's meter counts Windfury's extra swings as ordinary Auto Attack (it then has no Windfury line of its own), the box says **"counting procs only"** and shows proc counts without damage. `/gale meter` lists the meter's lines for your last fight so you can see what the game reports.
 
 Turn on the game's meter if the box shows no damage: **Options > Gameplay > Advanced > Damage Meter > Enable Damage Meter**.

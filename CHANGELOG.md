@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+- Separate graphical fight history: `/gale historyui` shows the newest ten stored fights, observed statistics and damage-share bars. Existing text history remains available.
+- Reject old meter sessions; preserve recorded counts on rapid successive pulls even when meter data is unavailable.
+- Session averages use paired damage and observed count samples collected with this version. Existing totals and history are preserved; prior average samples cannot be verified.
+- Deduplicate repeated cast GUIDs; clarify weapon/totem counts, unknown compact counts and missing fight damage.
+
 ## 1.2.0
 - `/gale history` displays recent observed Windfury counts and readable damage; retains up to 100 fights across session resets and ignores duplicate finishes.
 - Debug inspects supported Cooldown Manager metadata out of combat; metadata membership is not proof of proc detection. No secret-value workarounds or detection changes.

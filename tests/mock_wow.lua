@@ -104,7 +104,7 @@ function M.install(env)
   end
   env.C_DamageMeter = {
     IsDamageMeterAvailable = function() return true, "" end,
-    GetAvailableCombatSessions = function() return { { sessionID = 7, name = "fight", durationSeconds = 10 } } end,
+    GetAvailableCombatSessions = function() return { { sessionID = M.meterSessionID or 7, name = "fight", durationSeconds = 10 } } end,
     GetCombatSessionSourceFromID = function() return meterSource() end,
     GetCombatSessionSourceFromType = function() return meterSource() end }
   env.UnitClass = function() return "Shaman", M.class or "SHAMAN", 7 end
@@ -157,6 +157,7 @@ function M.loadAddon(dir, name)
 end
 
 function M.fire(event, ...)
+  if event == "PLAYER_REGEN_ENABLED" and not M.holdMeterSession then M.meterSessionID = (M.meterSessionID or 7) + 1 end
   for _, f in ipairs(M.frames) do
     if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
   end

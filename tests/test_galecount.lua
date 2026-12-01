@@ -151,4 +151,39 @@ local coverage = GC.CooldownCoverage()
 check(coverage and coverage.scanned == 2 and #coverage.matched == 2, "cooldown metadata deduplicated across categories")
 M.combat = true; check(GC.CooldownCoverage() == nil, "no cooldown metadata reads during combat"); M.combat = false
 C_CooldownViewer = nil; check(GC.CooldownCoverage() == nil, "missing cooldown API is optional")
+
+-- Regression: an old meter session must not be attributed to a new fight.
+GC.ResetSession()
+M.holdMeterSession = true
+M.fire("PLAYER_REGEN_DISABLED"); M.combat = true
+M.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "stale-meter-regression", 16361)
+M.meter = { total = 99999, rows = { { 16361, 99999 } } }
+M.combat = false; M.fire("PLAYER_REGEN_ENABLED"); M.advance(5)
+check(GC.lastFight and GC.lastFight.total == nil, "stale meter session rejected")
+-- Regression: a rapid second pull retains the observations of the first, without stale damage.
+local previous = #GC.DB().history
+M.fire("PLAYER_REGEN_DISABLED"); M.combat = true
+M.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "rapid-pull-regression", 16361)
+M.combat = false; M.fire("PLAYER_REGEN_ENABLED")
+M.fire("PLAYER_REGEN_DISABLED"); M.combat = true
+check(#GC.DB().history == previous + 1 and GC.DB().history[previous + 1].total == nil, "rapid pull preserves previous observation")
+M.holdMeterSession = false
+M.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "new-pull-regression", 16361)
+M.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "new-pull-regression", 16361)
+check(GC.fight.procs == 1, "duplicate cast GUID counts once")
+M.combat = false; M.meter = { total = 1000, rows = { { 16361, 300 } } }
+M.fire("PLAYER_REGEN_ENABLED"); M.advance(1)
+check(GC.lastFight.wf == 300, "fresh identified meter session accepted")
+local average = GC.SessionStats().avg
+check(average == 300, "matched session average uses observed sample")
+-- A fight with readable damage but no visible procs/casts cannot inflate that average.
+M.fire("PLAYER_REGEN_DISABLED"); M.combat = true
+M.combat = false; M.meter = { total = 1000, rows = { { 16361, 700 } } }
+M.fire("PLAYER_REGEN_ENABLED"); M.advance(1)
+check(GC.SessionStats().avg == average, "unpaired damage excluded from average")
+M.slash("/gale", "historyui")
+check(UI.HistoryFrame() and UI.HistoryFrame():IsShown(), "graphical history opens")
+check(UI.HistoryFrame().rows[1]:IsShown(), "recent history row visible")
+
+
 M.done("GaleCount")

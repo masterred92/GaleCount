@@ -432,7 +432,7 @@ function UI.Lines()
   if f and f.wf then
     out[#out + 1] = label(L["Fight"]) .. ("%d %s · %s %s · %s"):format(f.procs, procs(f.procs), GC.Short(f.wf), L["damage"], GC.Pct(f.share))
   elseif f then
-    out[#out + 1] = label(L["Fight"]) .. ("%d %s · +%d %s"):format(f.procs, procs(f.procs), f.extra, f.extra == 1 and L["swing"] or L["swings"])
+    out[#out + 1] = label(L["Fight"]) .. ("%d procs (%d W / %d T)"):format(f.procs, f.weapon or 0, f.totem or 0)
   else
     out[#out + 1] = label(L["Fight"]) .. ("%d %s"):format(GC.fight.procs, procs(GC.fight.procs))
   end
@@ -451,6 +451,7 @@ end
 
 function UI.Refresh()
   if not frame then return end
+  if UI.RefreshHistory then UI.RefreshHistory() end
   if GC.fight.inCombat then UI.RenderLive() return end
   if not frame.proc:GetText() or frame.proc:GetText() == "" then frame.proc:SetText(UI.IdleHeadline()) end
   frame.lines:SetText(table.concat(UI.Lines(), "\n"))
@@ -465,7 +466,8 @@ function UI.RenderShareBar()
   local th = GC.theme
   if th then frame.bar:SetStatusBarColor(unpack(th.accent)) end
   local f = GC.lastFight
-  local share = f and f.share or (GC.SessionStats() or {}).share
+  local share
+  if f then share = f.share else share = (GC.SessionStats() or {}).share end
   frame.bar:SetMinMaxValues(0, 1)
   frame.bar:SetValue(share or 0)
   frame.barText:SetText(L["Windfury share"] .. " " .. GC.Pct(share))
@@ -474,6 +476,7 @@ end
 -- Compact mode's count: procs this fight (in combat), else last fight's.
 function UI.CountText()
   local f = GC.fight.inCombat and GC.fight or GC.lastFight or GC.fight
+  if (f.mode or GC.mode) == "none" then return "? procs" end
   return ("%d %s"):format(f.procs or 0, procs(f.procs or 0))
 end
 
@@ -527,7 +530,74 @@ end
 local function onOff(v) return v and L["on"] or L["off"] end
 
 -- ---------- slash command ----------
+
+-- Separate, read-only history window. Existing chat history and saved rows are unchanged.
+local historyWindow
+function UI.RefreshHistory()
+  if not historyWindow or not historyWindow:IsShown() then return end
+  local history = db and db.history or {}
+  local metric, key = "Windfury", "wf"
+  historyWindow.title:SetText("Gale Count - " .. metric)
+  historyWindow.note:SetText(("%d stored fights | newest 10 | ? = unknown"):format(#history))
+  local accent = GC.theme and GC.theme.accent or { 1, 0.82, 0.4 }
+  historyWindow:SetBackdropBorderColor(unpack(GC.theme and GC.theme.frame or accent))
+  for i, row in ipairs(historyWindow.rows) do
+    local h = history[#history - i + 1]
+    row:SetShown(h ~= nil)
+    if h then
+      row.when:SetText(date("%d %b %H:%M", h.at) .. " | " .. math.floor(h.duration or 0) .. "s")
+      row.detail:SetText(("Observed procs %s / extra swings %s"):format(h.mode ~= "none" and tostring(h.procs or "?") or "?", h.mode ~= "none" and tostring(h.extra or "?") or "?"))
+      local damage, total = h[key], h.total
+      local share = type(damage) == "number" and type(total) == "number" and total > 0 and damage / total or nil
+      row.bar:SetStatusBarColor(unpack(accent))
+      row.bar:SetValue(share and math.max(0, math.min(1, share)) or 0)
+      row.value:SetText(GC.Short(damage) .. " / " .. GC.Short(total) .. " (" .. GC.Pct(share) .. ")")
+    end
+  end
+end
+
+function UI.ShowHistory()
+  if not frame or C.InCombat() then return end
+  if not historyWindow then
+    local w = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    historyWindow = w
+    w:SetSize(400, 422); w:SetPoint("CENTER"); w:SetFrameStrata("DIALOG")
+    w:SetClampedToScreen(true); w:EnableMouse(true); w:SetMovable(true)
+    w:RegisterForDrag("LeftButton")
+    w:SetScript("OnDragStart", w.StartMoving)
+    w:SetScript("OnDragStop", w.StopMovingOrSizing)
+    w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    w:SetBackdropColor(0.02, 0.05, 0.12, 0.96)
+    w.title = fs(w, "GameFontNormalLarge"); w.title:SetPoint("TOPLEFT", 12, -12)
+    w.note = fs(w); w.note:SetPoint("TOPLEFT", 12, -34)
+    local close = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+    close:SetSize(60, 20); close:SetPoint("TOPRIGHT", -8, -8); close:SetText("Close")
+    close:SetScript("OnClick", function() w:Hide() end)
+    w.rows = {}
+    for i = 1, 10 do
+      local row = CreateFrame("Frame", nil, w)
+      row:SetSize(376, 34); row:SetPoint("TOPLEFT", 12, -54 - (i - 1) * 35)
+      row.when = fs(row); row.when:SetPoint("TOPLEFT", 0, 0)
+      row.value = fs(row); row.value:SetPoint("TOPRIGHT", 0, 0); row.value:SetJustifyH("RIGHT")
+      row.detail = fs(row); row.detail:SetPoint("TOPLEFT", 0, -12)
+      row.bar = CreateFrame("StatusBar", nil, row)
+      row.bar:SetPoint("BOTTOMLEFT", 0, 0); row.bar:SetPoint("BOTTOMRIGHT", 0, 0); row.bar:SetHeight(6)
+      row.bar:SetStatusBarTexture(BAR); row.bar:SetMinMaxValues(0, 1)
+      local back = row.bar:CreateTexture(nil, "BACKGROUND")
+      back:SetAllPoints(); back:SetColorTexture(0, 0, 0, 0.55)
+      w.rows[i] = row
+    end
+  end
+  historyWindow:Show()
+  UI.RefreshHistory()
+end
+
+function UI.HistoryFrame() return historyWindow end
+
 local function help()
+  Core.Print("/gale historyui - graphical fight history")
   Core.Print("/gale show | hide | lock | unlock | resetpos | scale 0.5-2 | size <w> <h> | reset | test")
   Core.Print("/gale sound streak|every|record|off  |  soundfile theme|thunder|crack|bolt  |  streak <procs> <seconds>")
   Core.Print("/gale fade | compact | clickthrough | menu  (" .. L["right-click the box for the same quick menu"] .. ")")
@@ -585,6 +655,7 @@ local function handle(msg)
       local name = C_Spell and C_Spell.GetSpellName and C.Safe(C_Spell.GetSpellName(row.spellID)) or "?"
       Core.Print(("  %d  %s  %s%s"):format(row.spellID, tostring(name), GC.Short(row.amount), GC.PROCS[row.spellID] and "  <- Windfury" or ""))
     end
+  elseif cmd == "historyui" then UI.ShowHistory()
   elseif cmd == "history" then
     Core.Print("Recent observed fights; unmeasurable damage is ?.")
     for _, line in ipairs(GC.HistoryLines()) do Core.Print(line) end
@@ -620,6 +691,7 @@ function UI.BuildMenu(_, root)
     function() if not C.InCombat() then handle(settings.locked and "unlock" or "lock") end end)
   root:CreateCheckbox(L["Click-through when locked"], function() return settings.clickThrough == true end, act("clickthrough"))
   root:CreateDivider()
+  root:CreateButton("Fight history", act("historyui"))
   root:CreateButton(L["Test preview"], act("test"))
   root:CreateButton(L["Reset session"], act("reset"))
   root:CreateButton(L["Reset position"], act("resetpos"))
