@@ -334,6 +334,7 @@ end
 
 -- Fold a finished fight into the session. Numbers only count when the meter gave plain values.
 function GC.FinishFight(f, r)
+  if f.done then return GC.lastFight end
   f.done = true
   local res = { procs = f.procs, extra = f.extra, weapon = f.weapon, totem = f.totem, duration = f.duration or 0 }
   if r then
@@ -346,6 +347,10 @@ function GC.FinishFight(f, r)
   end
   GC.lastFight = res
   if db and (f.procs > 0 or (r and r.total > 0)) then
+    db.history = type(db.history) == "table" and db.history or {}
+    db.history[#db.history + 1] = { at = C.Now(), duration = res.duration, procs = res.procs,
+      extra = res.extra, total = res.total, wf = res.wf, mode = GC.mode }
+    while #db.history > 100 do table.remove(db.history, 1) end
     local s = db.session
     s.fights = s.fights + 1
     if r then
@@ -366,6 +371,17 @@ function GC.FinishFight(f, r)
   end
   if ns.UI then ns.UI.Refresh() end
   return res
+end
+
+function GC.HistoryLines()
+  local lines, history = {}, db and db.history or {}
+  for i = #history, math.max(1, #history - 19), -1 do
+    local h = history[i]
+    lines[#lines + 1] = ("%s | %ds | %d observed procs (%s) | Windfury %s / total %s"):format(
+      date("%d %b %H:%M", h.at), math.floor(h.duration), h.procs, h.mode or "unknown", GC.Short(h.wf), GC.Short(h.total))
+  end
+  if #lines == 0 then lines[1] = "No recorded fights yet." end
+  return lines
 end
 
 function GC.ResetSession()
