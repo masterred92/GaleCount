@@ -68,7 +68,7 @@ local function fight(n,total,damage)
       A.OnSpellcast("player",id,20424)
       M.auras[1326084]={applications=math.min(i,4)}
       A.UpdateCharges()
-    elseif key=="GC" then A.OnProc(i%3==0 and 10610 or 16361)
+    elseif key=="GC" then A.OnSpellcast("player",id,i%3==0 and 10610 or 16361)
     else
       A.OnTranceGain()
       A.OnSpellcast("player",id,11661)
