@@ -134,4 +134,11 @@ check(GC.fight.procs == before and M.printed("not in combat"), "no test preview 
 M.combat = false
 M.slash("/galecount", "resetpos")
 check(KennyGaleCountDB.point == nil and GC.Settings().scale == 1, "resetpos")
+local h = KennyGaleCountDB.history
+check(#h >= 5 and h[1].procs == 3 and h[1].wf == 3000, "history retains earlier measured fights across reset")
+check(h[3].total == nil and h[3].wf == nil, "hidden meter data remains unknown in history")
+local count = #h; GC.FinishFight(GC.fight, nil)
+check(#h == count, "finished fight not counted twice")
+M.prints = {}; M.slash("/gale", "history")
+check(M.printed("observed procs"), "history command shows observed procs")
 M.done("GaleCount")
