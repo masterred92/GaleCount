@@ -392,7 +392,11 @@ end
 -- Combat ended: the meter's numbers turn plain a moment later. Try a few times, then give up honestly.
 function GC.EndFight()
   local f = GC.fight
-  if not f.inCombat or f.done then return end
+  if not f.inCombat or f.done then
+    -- A reload during combat can have no captured start event; still restore the idle UI.
+    if ns.UI then ns.UI.OnCombat(false) end
+    return
+  end
   f.inCombat = false
   pendingFight = f
   f.observationMode = GC.mode
