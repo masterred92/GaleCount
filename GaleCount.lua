@@ -217,6 +217,43 @@ function GC.OnAura(unit)
   GC.ScanAuras()
 end
 
+-- Blizzard exposes cooldown-viewer configuration metadata, not observable proc occurrences.
+-- Inspect only supported, non-secret values out of combat. Never change layout or infer procs from membership.
+function GC.CooldownCoverage()
+  local V = C_CooldownViewer
+  local cat = Enum and Enum.CooldownViewerCategory
+  if C.InCombat() or not (V and cat and V.IsCooldownViewerAvailable and V.GetCooldownViewerCategorySet and V.GetCooldownViewerCooldownInfo) then return nil end
+  if call(V.IsCooldownViewerAvailable) ~= true then return nil end
+  local seen, matched = {}, {}
+  for _, name in ipairs({ "Essential", "Utility", "TrackedBuff", "TrackedBar" }) do
+    local category = C.SafeNumber(cat[name])
+    local ids = category and call(V.GetCooldownViewerCategorySet, category, false)
+    if type(ids) == "table" then
+      for _, value in ipairs(ids) do
+        local id = C.SafeNumber(value)
+        if id and not seen[id] then
+          seen[id] = true
+          local info = call(V.GetCooldownViewerCooldownInfo, id)
+          if type(info) == "table" then
+            local function match(v)
+              local spell = C.SafeNumber(v)
+              if spell and GC.PROCS[spell] then matched[spell] = true end
+            end
+            match(info.spellID); match(info.overrideSpellID)
+            local linked = C.Safe(info.linkedSpellIDs)
+            if type(linked) == "table" then for _, v in ipairs(linked) do match(v) end end
+          end
+        end
+      end
+    end
+  end
+  local n, ids = 0, {}
+  for id in pairs(seen) do if id then n = n + 1 end end
+  for spell in pairs(matched) do ids[#ids + 1] = spell end
+  table.sort(ids)
+  return { scanned = n, matched = ids }
+end
+
 -- Diagnostic lines for /gale debug: restriction state, each proc spell's secrecy and aura, the mode.
 function GC.DetectionLines()
   GC.EvaluateMode()
@@ -227,6 +264,12 @@ function GC.DetectionLines()
       tostring(S and call(S.ShouldAurasBeSecret)), tostring(C.InCombat())),
     ("proc cast events seen: %d this session, ever: %s"):format(GC.castsSeen, tostring(db and db.castSeen or false)),
   }
+  local coverage = GC.CooldownCoverage()
+  if coverage then
+    out[#out + 1] = ("Cooldown Manager metadata: %d entries, %d Windfury spell matches (not proc detection)"):format(coverage.scanned, #coverage.matched)
+  else
+    out[#out + 1] = "Cooldown Manager metadata unavailable or in combat; existing detection unchanged."
+  end
   local ids = {}
   for id in pairs(GC.PROCS) do ids[#ids + 1] = id end
   table.sort(ids)
