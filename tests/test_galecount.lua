@@ -141,4 +141,14 @@ local count = #h; GC.FinishFight(GC.fight, nil)
 check(#h == count, "finished fight not counted twice")
 M.prints = {}; M.slash("/gale", "history")
 check(M.printed("observed procs"), "history command shows observed procs")
+Enum.CooldownViewerCategory = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3 }
+C_CooldownViewer = {
+  IsCooldownViewerAvailable = function() return true end,
+  GetCooldownViewerCategorySet = function() return { 101, 102 } end,
+  GetCooldownViewerCooldownInfo = function(id) return id == 101 and { spellID = 16361, linkedSpellIDs = { 10610 } } or { spellID = 403 } end,
+}
+local coverage = GC.CooldownCoverage()
+check(coverage and coverage.scanned == 2 and #coverage.matched == 2, "cooldown metadata deduplicated across categories")
+M.combat = true; check(GC.CooldownCoverage() == nil, "no cooldown metadata reads during combat"); M.combat = false
+C_CooldownViewer = nil; check(GC.CooldownCoverage() == nil, "missing cooldown API is optional")
 M.done("GaleCount")
