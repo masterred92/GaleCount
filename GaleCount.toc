@@ -2,7 +2,7 @@
 ## Title: Gale Count
 ## Notes: Feel the storm: track visible Windfury procs, extra swings and streaks. Post-combat damage and graphical history when data is available.
 ## Author: Kenny
-## Version: 1.3.0
+## Version: 1.3.1
 ## SavedVariables: KennyGaleCountDB
 ## X-License: MIT
 ## IconTexture: Interface\Icons\Spell_Nature_Cyclone

@@ -313,13 +313,35 @@ local function meterSessionIDs()
   if not ok or C.IsSecret(list) or type(list) ~= "table" then return nil end
   local ids = {}
   for _, entry in ipairs(list) do
+    if C.IsSecret(entry) or type(entry) ~= "table" then return nil end
     local id = C.SafeNumber(entry.sessionID)
-    if id then ids[id] = true end
+    if not id then return nil end
+    ids[id] = true
   end
   return ids
 end
 
-function GC.MeterSource(excluded)
+-- Fight statistics require a unique session identified by the meter update event.
+local function observeSession(_, sessionID)
+  local f = GC.fight
+  local id = C.SafeNumber(sessionID)
+  if f.done or not (f.inCombat or f.ended) or not f.previousSessions or not id or f.previousSessions[id] then return end
+  if f.meterID and f.meterID ~= id then f.ambiguousMeter = true end
+  f.meterID = id
+end
+
+local function fightMeterSource(f)
+  local ids = f.meterID and not f.ambiguousMeter and meterSessionIDs()
+  if not ids or not ids[f.meterID] or not C_DamageMeter.GetCombatSessionSourceFromID then return nil end
+  for id in pairs(ids) do
+    if id ~= f.meterID and not f.previousSessions[id] then return nil end
+  end
+  local damageType = Enum and Enum.DamageMeterType and Enum.DamageMeterType.DamageDone or 0
+  local ok, source = pcall(C_DamageMeter.GetCombatSessionSourceFromID, f.meterID, damageType, playerGUID())
+  if ok and not C.IsSecret(source) and type(source) == "table" then return source end
+end
+
+function GC.MeterSource()
   if not C_DamageMeter then return nil end
   local guid = playerGUID()
   local dmg = Enum and Enum.DamageMeterType and Enum.DamageMeterType.DamageDone or 0
@@ -329,7 +351,7 @@ function GC.MeterSource(excluded)
     if ok and not C.IsSecret(list) and type(list) == "table" then
       for _, s in ipairs(list) do
         local id = C.SafeNumber(s.sessionID)
-        if id and (not excluded or not excluded[id]) and (not newest or id > newest) then newest = id end
+        if id and (not newest or id > newest) then newest = id end
       end
     end
     if newest then
@@ -337,7 +359,6 @@ function GC.MeterSource(excluded)
       if ok2 and type(src) == "table" then return src end
     end
   end
-  if excluded then return nil end -- no identified new session: never reuse a previous fight
   if C_DamageMeter.GetCombatSessionSourceFromType then
     local cur = Enum and Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current or 1
     local ok, src = pcall(C_DamageMeter.GetCombatSessionSourceFromType, cur, dmg, guid)
@@ -385,6 +406,7 @@ function GC.StartFight()
   finishPending() -- keep observations from a pull that ended before the meter was readable
   GC.fight = newFight()
   GC.fight.previousSessions = meterSessionIDs()
+  GC.fight.session = db and db.session
   GC.fight.inCombat = true
   if ns.UI then ns.UI.OnCombat(true) end
 end
@@ -398,6 +420,7 @@ function GC.EndFight()
     return
   end
   f.inCombat = false
+  f.ended = true
   pendingFight = f
   f.observationMode = GC.mode
   f.duration = math.max(0, now() - f.start)
@@ -406,7 +429,7 @@ function GC.EndFight()
   local function attempt()
     tries = tries + 1
     if GC.fight ~= f or f.done then return end
-    local src = f.previousSessions and GC.MeterSource(f.previousSessions)
+    local src = not C.InCombat() and fightMeterSource(f)
     local r = src and GC.ReadMeter(src)
     if r or tries >= 4 then GC.FinishFight(f, r); pendingFight = nil; return end
     C_Timer.After(1, attempt)
@@ -434,6 +457,8 @@ function GC.FinishFight(f, r)
     db.history[#db.history + 1] = { at = C.Now(), duration = res.duration, procs = res.procs,
       extra = res.extra, total = res.total, wf = res.wf, mode = res.mode, weapon = res.weapon, totem = res.totem }
     while #db.history > 100 do table.remove(db.history, 1) end
+  end
+  if db and f.session == db.session and (f.procs > 0 or (r and r.total > 0)) then
     local s = db.session
     s.fights = s.fights + 1
     if r then
@@ -441,6 +466,8 @@ function GC.FinishFight(f, r)
       s.total = s.total + r.total
       if r.split then
         s.wf = s.wf + r.wf
+        s.wfShareDamage = (s.wfShareDamage or 0) + r.wf
+        s.wfShareTotal = (s.wfShareTotal or 0) + r.total
         if res.avg then
           s.measuredProcs = s.measuredProcs + f.procs
           s.matchedDamage = (s.matchedDamage or 0) + r.wf
@@ -485,7 +512,7 @@ function GC.SessionStats()
   if not s then return nil end
   return {
     procs = s.procs, extra = s.extra, wf = s.wf, total = s.total, fights = s.fights, bestAvg = s.bestAvg,
-    share = (s.total > 0 and s.wf > 0) and s.wf / s.total or nil,
+    share = (s.wfShareTotal or 0) > 0 and s.wfShareDamage / s.wfShareTotal or nil,
     avg = (s.matchedCount or 0) > 0 and s.matchedDamage / s.matchedCount or nil,
   }
 end
@@ -612,11 +639,15 @@ local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_LOGOUT")
+ev:RegisterEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterUnitEvent("UNIT_AURA", "player")
 for _, e in ipairs({ "PLAYER_LOGIN", "TRAIT_CONFIG_UPDATED", "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE" }) do ev:RegisterEvent(e) end
 
 local handlers = {
+  PLAYER_LOGOUT = finishPending,
+  DAMAGE_METER_COMBAT_SESSION_UPDATED = observeSession,
   PLAYER_REGEN_DISABLED = function() GC.EvaluateMode(); GC.StartFight() end,
   PLAYER_REGEN_ENABLED = function()
     GC.EndFight()
