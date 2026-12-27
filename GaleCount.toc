@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 16002
 ## Title: Gale Count
 ## Notes: Feel the storm: track visible Windfury procs, extra swings and streaks. Post-combat damage and graphical history when data is available.
 ## Author: Kenny
