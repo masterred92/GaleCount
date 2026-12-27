@@ -26,5 +26,26 @@ M.combat = false; M.meter = { total = 10000, rows = { { 6603, 7000 }, { 16361, 3
 M.fire("PLAYER_REGEN_ENABLED"); M.advance(5)
 check(fr.reset:IsShown() == true, "combat ends again: Reset shown")
 check(UI.Lines()[1]:find("1 proc ", 1, true), "singular: 1 proc")
+
+-- Hardcore combat-safety: no drag/resize in combat, history hides on pull, /gale report blocked in combat
+UI.ShowHistory()
+check(UI.HistoryFrame() and UI.HistoryFrame():IsShown() == true, "history opens out of combat")
+M.combat = true; M.fire("PLAYER_REGEN_DISABLED")
+check(UI.HistoryFrame():IsShown() == false, "history hides when combat starts")
+local moved, sized = false, false
+local origMove, origSize = fr.StartMoving, fr.StartSizing
+fr.StartMoving = function() moved = true end
+fr.StartSizing = function() sized = true end
+fr:GetScript("OnDragStart")(fr)
+fr.grip:GetScript("OnMouseDown")(fr.grip)
+check(not moved and not sized, "drag and resize blocked in combat")
+fr.StartMoving, fr.StartSizing = origMove, origSize
+local reportOpened = false
+local origReport = ns.Core.ShowReport
+ns.Core.ShowReport = function() reportOpened = true end
+M.slash("/gale", "report")
+check(not reportOpened, "/gale report blocked in combat")
+ns.Core.ShowReport = origReport
+M.combat = false; M.fire("PLAYER_REGEN_ENABLED"); M.advance(5)
 check(#ns.Core.errors == 0, "no Lua errors recorded")
 M.done("GaleCount UI")

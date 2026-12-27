@@ -15,6 +15,7 @@ local preview = nil    -- { ends, len } while the /gale test preview runs
 local draining = false -- frame.bar is the proc/streak drain bar (not the Windfury share bar)
 local hovering = false -- the mouse is over the box (or one of its buttons)
 local flashLeft = 0    -- seconds left of the proc flash
+local mustWait
 local ICON = "Interface\\Icons\\Spell_Nature_Cyclone"
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 local GRIP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
@@ -36,6 +37,7 @@ local function label(text) return GOLD .. text .. ":|r " end
 local function procs(n) return n == 1 and L["proc"] or L["procs"] end
 
 function UI.Place()
+  if not frame or mustWait() then return end
   local p = db.point or { "CENTER", 0, -180 }
   frame:ClearAllPoints()
   frame:SetPoint(p[1], UIParent, p[1], p[2], p[3])
@@ -72,7 +74,7 @@ end
 
 -- Layout and mouse changes. The box is a plain (non-secure) frame, so they are safe at any time; if it were ever
 -- protected (say a secure parent), they wait for the end of combat instead of tainting anything.
-local function mustWait()
+mustWait = function()
   if C.InCombat() and frame:IsProtected() then UI.layoutPending = true return true end
   return false
 end
@@ -154,11 +156,11 @@ function UI.Build(database, s)
   frame:SetScript("OnLeave", hoverCheck)
   -- right-click: the quick menu (out of combat only; see UI.OpenMenu)
   frame:SetScript("OnMouseUp", function(self, button) if button == "RightButton" then UI.OpenMenu(self) end end)
-  frame:SetScript("OnDragStart", function(self) if not settings.locked then self:StartMoving() end end)
+  frame:SetScript("OnDragStart", function(self) if not settings.locked and not C.InCombat() then self:StartMoving() end end)
   frame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local p, _, _, x, y = self:GetPoint()
-    db.point = { p, x, y }
+    if p then db.point = { p, x, y } end
   end)
 
   local icon = frame:CreateTexture(nil, "ARTWORK")
@@ -244,7 +246,7 @@ function UI.Build(database, s)
   grip:SetSize(14, 14)
   grip:SetPoint("BOTTOMRIGHT", -4, 4)
   grip:SetNormalTexture(GRIP)
-  grip:SetScript("OnMouseDown", function() if not settings.locked then frame:StartSizing("BOTTOMRIGHT") end end)
+  grip:SetScript("OnMouseDown", function() if not settings.locked and not C.InCombat() then frame:StartSizing("BOTTOMRIGHT") end end)
   grip:SetScript("OnEnter", hoverOn)
   grip:SetScript("OnLeave", hoverCheck)
   grip:SetScript("OnMouseUp", function()
@@ -387,7 +389,12 @@ end
 
 function UI.OnCombat(inCombat)
   if frame then
-    if inCombat then UI.StopPreview() end -- the box goes live; the preview never runs in a fight
+    if inCombat then
+      UI.StopPreview() -- the box goes live; the preview never runs in a fight
+      frame:StopMovingOrSizing()
+      local hw = UI.HistoryFrame and UI.HistoryFrame()
+      if hw then hw:Hide() end
+    end
     frame.reset:SetShown(not inCombat and not settings.compact) -- no Reset button in combat (or in compact mode)
     if inCombat then frame.proc:SetText(UI.IdleHeadline()) end -- a fresh headline for each fight
   end
@@ -396,7 +403,11 @@ function UI.OnCombat(inCombat)
   elseif not inCombat and ticker then
     ticker:Cancel(); ticker = nil
   end
-  if not inCombat and UI.layoutPending then UI.ApplyLayout() end
+  if not inCombat and UI.layoutPending then
+    UI.ApplyLayout()
+    UI.Place()
+    if frame then frame:SetShown(settings.shown ~= false) end
+  end
   UI.UpdateAlpha()
   UI.Refresh()
 end
@@ -564,7 +575,7 @@ function UI.ShowHistory()
     w:SetSize(400, 422); w:SetPoint("CENTER"); w:SetFrameStrata("DIALOG")
     w:SetClampedToScreen(true); w:EnableMouse(true); w:SetMovable(true)
     w:RegisterForDrag("LeftButton")
-    w:SetScript("OnDragStart", w.StartMoving)
+    w:SetScript("OnDragStart", function(self) if not C.InCombat() then self:StartMoving() end end)
     w:SetScript("OnDragStop", w.StopMovingOrSizing)
     w:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
       edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
@@ -608,8 +619,8 @@ end
 local function handle(msg)
   if not (db and frame) then return end
   local cmd, a, b = (msg or ""):lower():match("^(%S*)%s*(%S*)%s*(%S*)")
-  if cmd == "show" then settings.shown = true; frame:Show(); UI.Refresh()
-  elseif cmd == "hide" then settings.shown = false; frame:Hide()
+  if cmd == "show" then settings.shown = true; if not mustWait() then frame:Show() end; UI.Refresh()
+  elseif cmd == "hide" then settings.shown = false; if not mustWait() then frame:Hide() end
   elseif cmd == "lock" then UI.SetLocked(true)
   elseif cmd == "unlock" then UI.SetLocked(false)
   elseif cmd == "resetpos" then
@@ -660,7 +671,7 @@ local function handle(msg)
     Core.Print("Recent observed fights; unmeasurable damage is ?.")
     for _, line in ipairs(GC.HistoryLines()) do Core.Print(line) end
   elseif cmd == "debug" then Core.PrintDebug()
-  elseif cmd == "report" then Core.ShowReport(GC.StateLines())
+  elseif cmd == "report" then if C.InCombat() then Core.Print(L["not in combat."]) else Core.ShowReport(GC.StateLines()) end
   else help() end
 end
 
